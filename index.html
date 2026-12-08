@@ -576,6 +576,17 @@ function aplicarLocal(op) {
   if (op.accion === 'editar') S.movs = S.movs.map(x => x.id === op.mov.id ? Object.assign({ _local: true }, op.mov) : x);
   if (op.accion === 'borrar') S.movs = S.movs.filter(x => x.id !== op.id);
 }
+let ultimoBorrado=null;
+function borrarRecuperable(filas){
+  ultimoBorrado={cfg:JSON.stringify(S.cfg),demo:S.demo,filas:filas.map(g=>({fecha:g.fecha,concepto:g.concepto,importe:g.importe,nota:g.nota,sobre:g.sobre||'',id:g.id}))};
+  encolar(filas.map(g=>({accion:'borrar',id:g.id})));
+}
+function mostrarRecuperacion(){
+  if(!ultimoBorrado||ultimoBorrado.cfg!==JSON.stringify(S.cfg)||ultimoBorrado.demo!==S.demo)return;
+  const b=document.createElement('button');b.type='button';b.className='btn wide';b.textContent='Deshacer último borrado ('+ultimoBorrado.filas.length+' apuntes)';
+  b.onclick=()=>{const u=ultimoBorrado;if(!u||S.pend.length){toast('Espera a que termine la sincronización');return}if(u.filas.some(g=>S.movs.some(x=>x.id===g.id))){toast('No se puede recuperar: existen apuntes originales');return}ultimoBorrado=null;encolar(u.filas.map(g=>({accion:'crear',mov:{...g,id:nuevoId('M')}})));render();toast('Apuntes recuperados')};
+  $('#app').prepend(b);
+}
 function encolar(ops) {
   ops.forEach(aplicarLocal);
   if (S.demo || !ops.length) return;
@@ -662,6 +673,7 @@ function render() {
   cabecera();
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   ({ apuntar: vApuntar, mes: vMes, anual: vTemporada, fiestas: vFiestas, ajustes: vAjustes })[S.tab]();
+  mostrarRecuperacion();
   pintarEstado();
 }
 function irA(tab) { S.tab = tab; cerrarHoja(); transicion(() => { render(); window.scrollTo(0, 0); }); }
@@ -994,7 +1006,7 @@ function enlazarFormFiestas(root, l, alAcabar) {
     alAcabar();
   };
   const b = root.querySelector('#fBorra');
-  if (b) borrarDosToques(b, () => { encolar(l.filas.map(g => ({ accion: 'borrar', id: g.id }))); toast('Línea borrada'); alAcabar(); });
+  if (b) borrarDosToques(b, () => { borrarRecuperable(l.filas); toast('Línea borrada'); alAcabar(); });
 }
 function aniosFiestas() {
   const hoy = new Date().getFullYear();
@@ -1127,7 +1139,7 @@ function abrirSobre(o) {
     sh.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { leerTodo(); st.quien = st.quien === b.dataset.q ? '' : b.dataset.q; pinta(); });
     sh.querySelector('#fOk').onclick = () => { st.repetidoOk = false; guardar(); };
     const del = sh.querySelector('#fDel');
-    if (del) borrarDosToques(del, () => { encolar(ed.map(g => ({ accion: 'borrar', id: g.id }))); cerrarHoja(); toast('Sobre borrado'); render(); });
+    if (del) borrarDosToques(del, () => { borrarRecuperable(ed); cerrarHoja(); toast('Sobre borrado'); render(); });
   };
   const guardar = () => {
     leerTodo();
@@ -1208,7 +1220,7 @@ function abrirHoja(o) {
     sh.querySelectorAll('[data-cc]').forEach(b => b.onclick = () => { st.concepto = b.dataset.cc; pinta(); });
     sh.querySelector('#fOk').onclick = () => { st.repetidoOk = false; guardar(); };
     const del = sh.querySelector('#fDel');
-    if (del) borrarDosToques(del, () => { encolar([{ accion: 'borrar', id: ed.id }]); cerrarHoja(); toast('Apunte borrado'); render(); });
+    if (del) borrarDosToques(del, () => { borrarRecuperable([ed]); cerrarHoja(); toast('Apunte borrado'); render(); });
   };
   const guardar = () => {
     const v = leerImporte(sh.querySelector('#fImp').value);
