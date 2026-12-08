@@ -318,7 +318,7 @@ html[data-vt="atras"]::view-transition-new(contenido) { animation-name: vt-entra
       </div>
       <div class="mesnav">
         <button type="button" id="mPrev" aria-label="Mes anterior">‹</button>
-        <div class="mes" id="mesTxt"></div>
+        <div class="mes" id="mesTxt" role="button" tabindex="0" aria-label="Elegir periodo"></div>
         <button type="button" id="mNext" aria-label="Mes siguiente">›</button>
       </div>
       <div class="res-lab" id="resLab">Queda este mes</div>
@@ -652,7 +652,7 @@ function cabecera() {
   $('#resLab').textContent = 'Queda este mes';
   const ym = S.mes, arr = delMes(ym);
   $('#mesTxt').textContent = nombreMes(ym);
-  $('#mNext').disabled = ym >= mesHoy();
+  $('#mNext').disabled = false;
   const e = entra(arr), s = sale(arr), r = Math.round((e - s) * 100) / 100;
   const [a, c] = eur(Math.abs(r)).split(',');
   $('#totalTxt').innerHTML = `${r < 0 ? '−' : ''}${a}<small>,${c} €</small>`;
@@ -851,7 +851,7 @@ function vTemporada() {
     </div>
   </div>`;
   $$('[data-t]').forEach(b => b.onclick = () => { const a = +b.dataset.t; S.mes = a === temporadaDe(hoyISO()) ? mesHoy() : `${a + 1}-02`; render(); });
-  $$('[data-m]').forEach(b => b.onclick = () => { S.mes = b.dataset.m > mesHoy() ? mesHoy() : b.dataset.m; irA('mes'); });
+  $$('[data-m]').forEach(b => b.onclick = () => { S.mes = b.dataset.m; irA('mes'); });
   enlazarPanelExcel(y);
 }
 /* ---- la Excel: año de la soci, año natural o los meses que se elijan (hasta 12) ---- */
@@ -1504,8 +1504,10 @@ function vAjustes() {
 
 /* ====================== arranque ====================== */
 $$('nav.tabs button').forEach(b => b.onclick = () => irA(b.dataset.tab));
+function elegirPeriodo(){if(S.tab==='fiestas')return;const d=document.createElement('dialog');d.style.cssText='max-width:90%;padding:20px;border-radius:16px;border:1px solid #888';d.innerHTML='<form method="dialog"><label>Elegir mes <input type="month" id="periodoRapido" required></label><p><button value="actual">Mes actual</button> <button value="cancelar">Cancelar</button> <button value="ir">Ir</button></p></form>';document.body.append(d);d.querySelector('input').value=S.mes;d.addEventListener('close',()=>{const v=d.querySelector('input').value;if(d.returnValue==='actual')S.mes=mesHoy();else if(d.returnValue==='ir'&&/^\\d{4}-(0[1-9]|1[0-2])$/.test(v))S.mes=v;d.remove();render()});d.showModal()}
+$('#mesTxt').onclick=elegirPeriodo;$('#mesTxt').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();elegirPeriodo()}};
 $('#mPrev').onclick = () => { if (S.tab === 'fiestas') S.fAnio--; else S.mes = mover(S.mes, -1); transicion(render, 'atras'); };
-$('#mNext').onclick = () => { if (S.tab === 'fiestas') { if (S.fAnio < Math.max(...aniosFiestas()) + 1) S.fAnio++; } else if (S.mes < mesHoy()) S.mes = mover(S.mes, 1); transicion(render, 'adelante'); };
+$('#mNext').onclick = () => { if (S.tab === 'fiestas') { if (S.fAnio < Math.max(...aniosFiestas()) + 1) S.fAnio++; } else S.mes = mover(S.mes, 1); transicion(render, 'adelante'); };
 $('#syncPill').onclick = () => S.demo ? toast('Versión de prueba: no se conecta a Google.') : (S.cfg && !S.error ? sincronizar(true) : irA('ajustes'));
 window.addEventListener('online', () => sincronizar());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizar(); });
