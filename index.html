@@ -791,6 +791,9 @@ function vMes() {
       <section class="panel"><div class="panel-head"><h3 class="sale">Gastos</h3><b class="num sale">${eur(sale(arr))} €</b></div>${bars(lista('g'), 'g')}</section>
     </div>
   </div></div>`;
+  const anterior=delMes(mover(ym,-1));
+  const cambios=RECIBOS.flatMap(r=>{const es=g=>g.concepto===r.k&&(!r.re||r.re.test(g.nota));const x=arr.filter(es),p=anterior.filter(es);if(x.length!==1||p.length!==1||p[0].importe<=0)return [];const dif=x[0].importe-p[0].importe;return dif>=1&&dif/p[0].importe>=.05?[{nombre:C[r.k]?.n||r.k,dif,antes:p[0].importe,ahora:x[0].importe}]:[]});
+  $('#app').insertAdjacentHTML('beforeend',`<section class="panel"><h3>Evolución de recibos</h3>${cambios.length?cambios.map(x=>`<p>${esc(x.nombre)} · ${eur(x.antes)} → ${eur(x.ahora)} € <b class="sale">+${eur(x.dif)} €</b></p>`).join(''):'<p class="muted">Sin subidas detectadas en recibos comparables.</p>'}<p class="small muted">Comparación con el mes anterior: recibos únicos, subida mínima de 1 € y 5 %.</p></section>`);
   enlazarCuaderno(); enlazarBusqueda();
 }
 let buscaT;
@@ -1015,6 +1018,7 @@ function vFiestas() {
       <div class="cifra"><b>${eur(I - G)} €</b><span>Resultado</span></div>
       <div class="cifra"><b>${eur(AY)} €</b><span>Paga el ayuntamiento</span></div>
     </div>
+    <section class="panel"><h3>Comparativa de fiestas</h3>${prev?(()=>{const p=lineasFiestas(prev),pg=suma(p.map(l=>({importe:l.gasto}))),pi=suma(p.map(l=>({importe:l.ingreso}))),pa=suma(p.filter(l=>l.ayto).map(l=>({importe:l.ingreso})));return `<p>Frente a ${prev}: ingresos ${eur(I-pi)} €, gastos ${eur(G-pg)} €, resultado ${eur(I-G-pi+pg)} €.</p><p>Aportación municipal: ${eur(AY)} € frente a ${eur(pa)} €.</p>`})():'<p class="muted">Sin ejercicio anterior para comparar.</p>'}</section>
     <button type="button" class="btn go wide" id="fNueva" style="min-height:54px;font-size:1.05rem">+ Añadir un gasto o ingreso de fiestas</button>
     ${todas.length ? `<section class="flista" aria-label="Fiestas ${y}">
       <div class="filtro seg" role="group" aria-label="Mostrar">${[['todo', 'Todo · ' + todas.length], ['g', 'Gastos'], ['i', 'Ingresos'], ['a', 'Ayuntamiento']].map(([k, t]) => `<button type="button" data-ff="${k}" class="${f === k ? 'on' : ''}">${t}</button>`).join('')}</div>
