@@ -305,6 +305,23 @@ html[data-vt="atras"]::view-transition-new(contenido) { animation-name: vt-entra
   .okfx svg, .okfx path, .toast:not([hidden]) { animation: none; stroke-dashoffset: 0; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* Accesibilidad de controles y formularios */
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #b7791f;outline-offset:3px}
+@media(max-width:600px){input,select,textarea{font-size:16px!important}.btn{min-height:44px;white-space:normal}.panel{overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}
+
+/* Renovación visual */
+.panel{border-radius:20px;padding:clamp(16px,2.4vw,24px);gap:16px}
+.panel h3{font-size:1.15rem;letter-spacing:-.025em}
+.mov{border-radius:12px;min-height:60px}
+.mov .i{font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+.mov .d{background:var(--paper);border-radius:10px;padding:7px 3px}
+.mov.sob{border-left:3px solid var(--ember)}
+#totalTxt{font-variant-numeric:tabular-nums;letter-spacing:-.045em}
+#mesTxt[role=button]{cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:5px}
+#revEstado,#revDif{background:var(--paper);border-radius:12px;padding:12px;margin:0;font-variant-numeric:tabular-nums}
+@media(max-width:480px){.view{gap:16px}.mov{grid-template-columns:2.8em minmax(0,1fr) auto 18px;gap:7px}.mov .i{font-size:.95rem}.panel{gap:12px}}
 </style>
 </head>
 <body>
@@ -318,7 +335,7 @@ html[data-vt="atras"]::view-transition-new(contenido) { animation-name: vt-entra
       </div>
       <div class="mesnav">
         <button type="button" id="mPrev" aria-label="Mes anterior">‹</button>
-        <div class="mes" id="mesTxt"></div>
+        <div class="mes" id="mesTxt" role="button" tabindex="0" aria-label="Elegir periodo"></div>
         <button type="button" id="mNext" aria-label="Mes siguiente">›</button>
       </div>
       <div class="res-lab" id="resLab">Queda este mes</div>
@@ -401,7 +418,7 @@ const MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','no
 /* ====================== estado ====================== */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('muzki.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('muzki.' + k, JSON.stringify(v)); } catch (e) {} }
+  set(k, v) { try { localStorage.setItem('muzki.' + k, JSON.stringify(v)); return true; } catch (e) { console.warn('No se pudo guardar localmente',k); if(k==='pend'||k==='borrador'||k==='cfg'){const aviso=document.createElement('div');aviso.setAttribute('role','alert');aviso.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;padding:16px;background:#fff3cd;color:#392b00';aviso.textContent='No se ha podido guardar en este dispositivo. No cierres la aplicación hasta sincronizar o copiar tus datos.';if(!document.getElementById('storageWarning')){aviso.id='storageWarning';document.body.append(aviso)}} return false; } }
 };
 const pad = n => String(n).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -517,6 +534,8 @@ async function enviarPendientes() {
       }
     }
     // sale de la cola solo lo enviado en este lote: lo apuntado mientras tanto se queda para la siguiente vuelta
+    const rechazados=lote.map((op,i)=>({op,respuesta:hechos[i]})).filter(x=>x.respuesta?.ok===false);
+    if(rechazados.length){const k='rechazados:'+JSON.stringify(S.cfg);const prev=store.get(k,[]);if(!store.set(k,[...prev,...rechazados.map(x=>({fecha:new Date().toISOString(),...x}))]))throw Error('No se pudieron conservar los cambios rechazados');}
     S.pend = S.pend.filter(op => !lote.includes(op)); store.set('pend', S.pend);
     const malos = hechos.filter(h => h && h.ok === false);
     if (malos.length) avisarRechazo(malos);
@@ -546,6 +565,7 @@ async function sincronizar(mostrar) {
     S.movs = j.movimientos.map(deFila);
     S.pend.forEach(aplicarLocal);   // lo apuntado mientras se descargaban los datos
     store.set('cache', Object.assign({ movimientos: j.movimientos, hora: j.hora }, { version: j.version, t: j.t }));
+    guardarCopiaLocal();
     S.ultimaSync = new Date(); S.online = true;
     if (!S.rechazo) { S.error = null; store.set('error', null); }   // el aviso de un rechazo se queda en Ajustes
     if (mostrar) toast('Datos al día');
@@ -575,6 +595,17 @@ function aplicarLocal(op) {
   if (op.accion === 'crear') S.movs.push(Object.assign({ _local: true }, op.mov));
   if (op.accion === 'editar') S.movs = S.movs.map(x => x.id === op.mov.id ? Object.assign({ _local: true }, op.mov) : x);
   if (op.accion === 'borrar') S.movs = S.movs.filter(x => x.id !== op.id);
+}
+let ultimoBorrado=null;
+function borrarRecuperable(filas){
+  ultimoBorrado={cfg:JSON.stringify(S.cfg),demo:S.demo,filas:filas.map(g=>({fecha:g.fecha,concepto:g.concepto,importe:g.importe,nota:g.nota,sobre:g.sobre||'',id:g.id}))};
+  encolar(filas.map(g=>({accion:'borrar',id:g.id})));
+}
+function mostrarRecuperacion(){
+  if(!ultimoBorrado||ultimoBorrado.cfg!==JSON.stringify(S.cfg)||ultimoBorrado.demo!==S.demo)return;
+  const b=document.createElement('button');b.type='button';b.className='btn wide';b.textContent='Deshacer último borrado ('+ultimoBorrado.filas.length+' apuntes)';
+  b.onclick=()=>{const u=ultimoBorrado;if(!u||S.pend.length){toast('Espera a que termine la sincronización');return}if(u.filas.some(g=>S.movs.some(x=>x.id===g.id))){toast('No se puede recuperar: existen apuntes originales');return}ultimoBorrado=null;encolar(u.filas.map(g=>({accion:'crear',mov:{...g,id:nuevoId('M')}})));render();toast('Apuntes recuperados')};
+  $('#app').prepend(b);
 }
 function encolar(ops) {
   ops.forEach(aplicarLocal);
@@ -652,7 +683,7 @@ function cabecera() {
   $('#resLab').textContent = 'Queda este mes';
   const ym = S.mes, arr = delMes(ym);
   $('#mesTxt').textContent = nombreMes(ym);
-  $('#mNext').disabled = ym >= mesHoy();
+  $('#mNext').disabled = false;
   const e = entra(arr), s = sale(arr), r = Math.round((e - s) * 100) / 100;
   const [a, c] = eur(Math.abs(r)).split(',');
   $('#totalTxt').innerHTML = `${r < 0 ? '−' : ''}${a}<small>,${c} €</small>`;
@@ -662,6 +693,8 @@ function render() {
   cabecera();
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   ({ apuntar: vApuntar, mes: vMes, anual: vTemporada, fiestas: vFiestas, ajustes: vAjustes })[S.tab]();
+  mostrarRecuperacion();
+  if(S.tab==='ajustes')panelCopias();
   pintarEstado();
 }
 function irA(tab) { S.tab = tab; cerrarHoja(); transicion(() => { render(); window.scrollTo(0, 0); }); }
@@ -791,6 +824,19 @@ function vMes() {
       <section class="panel"><div class="panel-head"><h3 class="sale">Gastos</h3><b class="num sale">${eur(sale(arr))} €</b></div>${bars(lista('g'), 'g')}</section>
     </div>
   </div></div>`;
+  const anterior=delMes(mover(ym,-1));
+  const cambios=RECIBOS.flatMap(r=>{const es=g=>g.concepto===r.k&&(!r.re||r.re.test(g.nota));const x=arr.filter(es),p=anterior.filter(es);if(x.length!==1||p.length!==1||p[0].importe<=0)return [];const dif=x[0].importe-p[0].importe;return dif>=1&&dif/p[0].importe>=.05?[{nombre:C[r.k]?.n||r.k,dif,antes:p[0].importe,ahora:x[0].importe}]:[]});
+  $('#app').insertAdjacentHTML('beforeend',`<section class="panel"><h3>Evolución de recibos</h3>${cambios.length?cambios.map(x=>`<p>${esc(x.nombre)} · ${eur(x.antes)} → ${eur(x.ahora)} € <b class="sale">+${eur(x.dif)} €</b></p>`).join(''):'<p class="muted">Sin subidas detectadas en recibos comparables.</p>'}<p class="small muted">Comparación con el mes anterior: recibos únicos, subida mínima de 1 € y 5 %.</p></section>`);
+  if(!S.demo&&S.cfg){
+    const key='revision:'+JSON.stringify(S.cfg)+':'+ym, saved=store.get(key,{}), firma=JSON.stringify(arr.map(g=>[g.id,g.fecha,g.concepto,g.importe,g.nota,g.sobre]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
+    $('#app').insertAdjacentHTML('beforeend',`<section class="panel"><h3>Revisión y conciliación mensual</h3><p class="small muted">Control local en este dispositivo. No bloquea modificaciones ni altera la contabilidad.</p><p id="revEstado"></p><label>Saldo inicial (€)<input id="revInicial" type="number" step="0.01"></label><label>Saldo real al cierre (€)<input id="revReal" type="number" step="0.01"></label><p id="revDif"></p><button class="btn" id="revGuardar" type="button">Guardar revisión</button> <button class="btn" id="revQuitar" type="button">Reabrir revisión</button></section>`);
+    $('#revInicial').value=saved.inicial??'';$('#revReal').value=saved.real??'';
+    const pintarRev=()=>{const i=$('#revInicial').value,r=$('#revReal').value;$('#revDif').textContent=i!==''&&r!==''?'Saldo esperado: '+eur(Number(i)+entra(arr)-sale(arr))+' € · Diferencia: '+eur(Number(r)-Number(i)-entra(arr)+sale(arr))+' €':'Introduce ambos saldos para conciliar.';};
+    $('#revEstado').textContent=saved.firma===firma?'Revisado':saved.firma?'Hay cambios desde la revisión':'Pendiente de revisión';
+    $('#revInicial').oninput=pintarRev;$('#revReal').oninput=pintarRev;pintarRev();
+    $('#revGuardar').onclick=()=>{if(S.pend.length||!S.online){toast('Espera a que termine la sincronización');return}if(!$('#revInicial').value.trim()||!$('#revReal').value.trim()){toast('Introduce ambos saldos');return}store.set(key,{firma,inicial:$('#revInicial').value,real:$('#revReal').value});vMes()};
+    $('#revQuitar').onclick=()=>{store.set(key,{});vMes()};
+  }
   enlazarCuaderno(); enlazarBusqueda();
 }
 let buscaT;
@@ -816,10 +862,18 @@ function enlazarResultados() {
 /* ---- Temporada (marzo a febrero, como la Excel) ---- */
 function vTemporada() {
   const y = temporadaDe(S.mes + '-01');
-  const temps = [...new Set(S.movs.filter(g => !esFiesta(g)).map(g => temporadaDe(g.fecha)).concat([temporadaDe(hoyISO())]))].sort();
+  const temps = [...new Set(S.movs.filter(g => !esFiesta(g)).map(g => temporadaDe(g.fecha)).concat([temporadaDe(hoyISO()), y]))].sort();
   const ms = mesesTemporada(y);
   const ee = ms.map(m => entra(delMes(m))), ss = ms.map(m => sale(delMes(m)));
   const E = suma(ee.map(importe => ({ importe }))), Sa = suma(ss.map(importe => ({ importe })));
+  const corte=mesHoy(), prevMs=mesesTemporada(y-1), comparables=ms.map((m,i)=>({m,i})).filter(x=>x.m<=corte);
+  const actualComparable=comparables.reduce((v,x)=>v+ee[x.i]-ss[x.i],0);
+  const previoComparable=comparables.reduce((v,x)=>v+entra(delMes(prevMs[x.i]))-sale(delMes(prevMs[x.i])),0);
+  const hayPrevio=comparables.some(x=>delMes(prevMs[x.i]).length);
+  const cerrados=ms.map((m,i)=>({m,i})).filter(x=>x.m<corte&&delMes(x.m).length);
+  const futuros=ms.filter(m=>m>=corte);
+  const media=cerrados.length?cerrados.reduce((v,x)=>v+ee[x.i]-ss[x.i],0)/cerrados.length:0;
+  const estimacion=E-Sa+futuros.reduce((v,m)=>v+media-(entra(delMes(m))-sale(delMes(m))),0);
   const mx = Math.max(...ee, ...ss, 1);
   const delT = S.movs.filter(g => !esFiesta(g) && temporadaDe(g.fecha) === y);
   const sobres = apuntes(delT).filter(a => a.sobre);
@@ -836,6 +890,7 @@ function vTemporada() {
       <div class="cifra"><b>${eur(E - Sa)} €</b><span>Beneficio</span></div>
       <div class="cifra"><b>${sobres.length}</b><span>Sobres · media ${sobres.length ? eur(suma(sobres) / sobres.length) : '0,00'} €</span></div>
     </div>
+    <section class="panel"><h3>Comparativa y previsión</h3><div class="cifras"><div class="cifra"><b>${hayPrevio?eur(actualComparable-previoComparable)+' €':'Sin histórico'}</b><span>Diferencia frente al mismo periodo anterior</span></div><div class="cifra"><b>${cerrados.length>=3&&futuros.length?eur(estimacion)+' €':'—'}</b><span>Resultado estimado al cierre</span></div></div><p class="small muted">Previsión orientativa: media del resultado de meses anteriores con movimientos, aplicada a los meses restantes. No representa saldo bancario. La comparación incluye el mes actual incompleto.</p></section>
     <section class="panel"><div class="panel-head"><h3>Mes a mes <span class="muted small" style="font-family:var(--f-ui);font-weight:400">· de marzo a febrero</span></h3><span class="ley"><span><i style="background:var(--olive)"></i>Ingresos</span><span><i style="background:var(--wine)"></i>Gastos</span></span></div>
       <div class="meses">${ms.map((m, i) => `<button type="button" class="mcol ${m === S.mes ? 'sel' : ''}" data-m="${m}" aria-label="${nombreMes(m)}: ingresos ${eur(ee[i])}, gastos ${eur(ss[i])} euros">
         <span class="par"><i class="e" style="height:${(ee[i] / mx * 100).toFixed(1)}%"></i><i class="s" style="height:${(ss[i] / mx * 100).toFixed(1)}%"></i></span><span>${MESES_C[+m.slice(5) - 1]}</span></button>`).join('')}</div>
@@ -851,7 +906,7 @@ function vTemporada() {
     </div>
   </div>`;
   $$('[data-t]').forEach(b => b.onclick = () => { const a = +b.dataset.t; S.mes = a === temporadaDe(hoyISO()) ? mesHoy() : `${a + 1}-02`; render(); });
-  $$('[data-m]').forEach(b => b.onclick = () => { S.mes = b.dataset.m > mesHoy() ? mesHoy() : b.dataset.m; irA('mes'); });
+  $$('[data-m]').forEach(b => b.onclick = () => { S.mes = b.dataset.m; irA('mes'); });
   enlazarPanelExcel(y);
 }
 /* ---- la Excel: año de la soci, año natural o los meses que se elijan (hasta 12) ---- */
@@ -972,7 +1027,7 @@ function enlazarFormFiestas(root, l, alAcabar) {
     alAcabar();
   };
   const b = root.querySelector('#fBorra');
-  if (b) borrarDosToques(b, () => { encolar(l.filas.map(g => ({ accion: 'borrar', id: g.id }))); toast('Línea borrada'); alAcabar(); });
+  if (b) borrarDosToques(b, () => { borrarRecuperable(l.filas); toast('Línea borrada'); alAcabar(); });
 }
 function aniosFiestas() {
   const hoy = new Date().getFullYear();
@@ -1006,6 +1061,7 @@ function vFiestas() {
       <div class="cifra"><b>${eur(I - G)} €</b><span>Resultado</span></div>
       <div class="cifra"><b>${eur(AY)} €</b><span>Paga el ayuntamiento</span></div>
     </div>
+    <section class="panel"><h3>Comparativa de fiestas</h3>${prev?(()=>{const p=lineasFiestas(prev),pg=suma(p.map(l=>({importe:l.gasto}))),pi=suma(p.map(l=>({importe:l.ingreso}))),pa=suma(p.filter(l=>l.ayto).map(l=>({importe:l.ingreso})));return `<p>Frente a ${prev}: ingresos ${eur(I-pi)} €, gastos ${eur(G-pg)} €, resultado ${eur(I-G-pi+pg)} €.</p><p>Aportación municipal: ${eur(AY)} € frente a ${eur(pa)} €.</p>`})():'<p class="muted">Sin ejercicio anterior para comparar.</p>'}</section>
     <button type="button" class="btn go wide" id="fNueva" style="min-height:54px;font-size:1.05rem">+ Añadir un gasto o ingreso de fiestas</button>
     ${todas.length ? `<section class="flista" aria-label="Fiestas ${y}">
       <div class="filtro seg" role="group" aria-label="Mostrar">${[['todo', 'Todo · ' + todas.length], ['g', 'Gastos'], ['i', 'Ingresos'], ['a', 'Ayuntamiento']].map(([k, t]) => `<button type="button" data-ff="${k}" class="${f === k ? 'on' : ''}">${t}</button>`).join('')}</div>
@@ -1104,7 +1160,7 @@ function abrirSobre(o) {
     sh.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { leerTodo(); st.quien = st.quien === b.dataset.q ? '' : b.dataset.q; pinta(); });
     sh.querySelector('#fOk').onclick = () => { st.repetidoOk = false; guardar(); };
     const del = sh.querySelector('#fDel');
-    if (del) borrarDosToques(del, () => { encolar(ed.map(g => ({ accion: 'borrar', id: g.id }))); cerrarHoja(); toast('Sobre borrado'); render(); });
+    if (del) borrarDosToques(del, () => { borrarRecuperable(ed); cerrarHoja(); toast('Sobre borrado'); render(); });
   };
   const guardar = () => {
     leerTodo();
@@ -1185,7 +1241,7 @@ function abrirHoja(o) {
     sh.querySelectorAll('[data-cc]').forEach(b => b.onclick = () => { st.concepto = b.dataset.cc; pinta(); });
     sh.querySelector('#fOk').onclick = () => { st.repetidoOk = false; guardar(); };
     const del = sh.querySelector('#fDel');
-    if (del) borrarDosToques(del, () => { encolar([{ accion: 'borrar', id: ed.id }]); cerrarHoja(); toast('Apunte borrado'); render(); });
+    if (del) borrarDosToques(del, () => { borrarRecuperable([ed]); cerrarHoja(); toast('Apunte borrado'); render(); });
   };
   const guardar = () => {
     const v = leerImporte(sh.querySelector('#fImp').value);
@@ -1473,6 +1529,21 @@ async function exportarExcel(per) {
 }
 
 /* ---- Ajustes ---- */
+function guardarCopiaLocal(){
+  if(S.demo||!S.cfg||S.pend.length)return;
+  try{const c=store.get('cache',null);if(!c)return;const k='copias:'+JSON.stringify(S.cfg),dia=new Date().toISOString().slice(0,10),prev=store.get(k,[]);store.set(k,[{dia,datos:c},...prev.filter(x=>x.dia!==dia)].slice(0,7))}catch(e){console.warn('Copia local no disponible',e)}
+}
+function panelCopias(){
+  if(!S.cfg||S.demo)return;
+  const copias=store.get('copias:'+JSON.stringify(S.cfg),[]);
+  const p=document.createElement('section');p.className='panel';p.innerHTML='<h3>Copias de seguridad locales</h3><p class="small muted">Hasta siete días con sincronización correcta. Descargar no modifica Google Sheets.</p>';
+  copias.forEach(c=>{const b=document.createElement('button');b.type='button';b.className='btn wide';b.textContent='Descargar copia '+c.dia;b.onclick=()=>{const blob=new Blob([JSON.stringify({fecha:c.dia,datos:c.datos},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='GastosSociedadMuzqui-'+c.dia+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};p.append(b)});
+  if(!copias.length)p.append('Todavía no hay copias disponibles.');
+  const rechazados=store.get('rechazados:'+JSON.stringify(S.cfg),[]);
+  if(rechazados.length){const h=document.createElement('p');h.textContent=rechazados.length+' operaciones rechazadas conservadas para revisión';p.append(h);const b=document.createElement('button');b.type='button';b.className='btn wide';b.textContent='Descargar operaciones rechazadas';b.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(rechazados,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='operaciones-rechazadas.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};p.append(b)}
+  const restaurar=document.createElement('button');restaurar.type='button';restaurar.className='btn wide';restaurar.textContent='Revisar registros ausentes en una copia local';restaurar.onclick=()=>{if(S.pend.length||!S.online){toast('Sincroniza primero');return}const c=copias[0];if(!c){toast('No hay copias');return}const actuales=new Set(S.movs.map(x=>String(x.id)));const faltan=(c.datos.movimientos||[]).filter(r=>Array.isArray(r)&&r[0]&&!actuales.has(String(r[0])));const info=document.createElement('p');info.textContent='Copia '+c.dia+': '+faltan.length+' registros ausentes. Pueden corresponder a borrados intencionados. No se ha modificado ningún dato.';p.append(info);if(faltan.length){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='Descargar registros ausentes para revisión';b.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(faltan,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='registros-a-revisar.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};p.append(b)}};p.append(restaurar);
+  $('#app').append(p)
+}
 function vAjustes() {
   $('#app').innerHTML = `<div class="view" style="max-width:680px">
     <h2>Ajustes</h2>
@@ -1504,8 +1575,10 @@ function vAjustes() {
 
 /* ====================== arranque ====================== */
 $$('nav.tabs button').forEach(b => b.onclick = () => irA(b.dataset.tab));
+function elegirPeriodo(){if(S.tab==='fiestas')return;const d=document.createElement('dialog');d.style.cssText='max-width:90%;padding:20px;border-radius:16px;border:1px solid #888';d.innerHTML='<form method="dialog"><label>Elegir mes <input type="month" id="periodoRapido" required></label><p><button value="actual">Mes actual</button> <button value="cancelar">Cancelar</button> <button value="ir">Ir</button></p></form>';document.body.append(d);d.querySelector('input').value=S.mes;d.addEventListener('close',()=>{const v=d.querySelector('input').value;if(d.returnValue==='actual')S.mes=mesHoy();else if(d.returnValue==='ir'&&/^\\d{4}-(0[1-9]|1[0-2])$/.test(v))S.mes=v;d.remove();render()});d.showModal()}
+$('#mesTxt').onclick=elegirPeriodo;$('#mesTxt').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();elegirPeriodo()}};
 $('#mPrev').onclick = () => { if (S.tab === 'fiestas') S.fAnio--; else S.mes = mover(S.mes, -1); transicion(render, 'atras'); };
-$('#mNext').onclick = () => { if (S.tab === 'fiestas') { if (S.fAnio < Math.max(...aniosFiestas()) + 1) S.fAnio++; } else if (S.mes < mesHoy()) S.mes = mover(S.mes, 1); transicion(render, 'adelante'); };
+$('#mNext').onclick = () => { if (S.tab === 'fiestas') { if (S.fAnio < Math.max(...aniosFiestas()) + 1) S.fAnio++; } else S.mes = mover(S.mes, 1); transicion(render, 'adelante'); };
 $('#syncPill').onclick = () => S.demo ? toast('Versión de prueba: no se conecta a Google.') : (S.cfg && !S.error ? sincronizar(true) : irA('ajustes'));
 window.addEventListener('online', () => sincronizar());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizar(); });
@@ -1583,7 +1656,7 @@ function arrancar() {
     const c = store.get('cache', null);
     if (c) { S.movs = c.movimientos.map(deFila); S.version = c.version; S.descarga = c.t; }
     S.pend.forEach(aplicarLocal);
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').then(reg=>{let aviso=false;const mostrar=()=>{if(aviso||!navigator.serviceWorker.controller)return;aviso=true;const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='position:fixed;bottom:90px;right:12px;z-index:9999;max-width:85vw';b.textContent='Nueva versión · Actualizar';b.onclick=()=>{if(S.pend.length){toast('Sincroniza los cambios antes de actualizar');return}if(S.tab==='nueva'||document.querySelector('[role="dialog"]')){toast('Termina la edición antes de actualizar');return}if(window.confirm('¿Recargar la aplicación? Guarda primero cualquier edición abierta.'))location.reload()};document.body.append(b)};navigator.serviceWorker.addEventListener('controllerchange',mostrar);reg.update().catch(()=>{})}).catch(e=>console.warn('Actualización no disponible',e));
   }
   render();
   if (!S.demo) { if (S.cfg) sincronizar(); else if (!S.movs.length) irA('ajustes'); }
