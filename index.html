@@ -794,6 +794,16 @@ function vMes() {
   const anterior=delMes(mover(ym,-1));
   const cambios=RECIBOS.flatMap(r=>{const es=g=>g.concepto===r.k&&(!r.re||r.re.test(g.nota));const x=arr.filter(es),p=anterior.filter(es);if(x.length!==1||p.length!==1||p[0].importe<=0)return [];const dif=x[0].importe-p[0].importe;return dif>=1&&dif/p[0].importe>=.05?[{nombre:C[r.k]?.n||r.k,dif,antes:p[0].importe,ahora:x[0].importe}]:[]});
   $('#app').insertAdjacentHTML('beforeend',`<section class="panel"><h3>Evolución de recibos</h3>${cambios.length?cambios.map(x=>`<p>${esc(x.nombre)} · ${eur(x.antes)} → ${eur(x.ahora)} € <b class="sale">+${eur(x.dif)} €</b></p>`).join(''):'<p class="muted">Sin subidas detectadas en recibos comparables.</p>'}<p class="small muted">Comparación con el mes anterior: recibos únicos, subida mínima de 1 € y 5 %.</p></section>`);
+  if(!S.demo&&S.cfg){
+    const key='revision:'+JSON.stringify(S.cfg)+':'+ym, saved=store.get(key,{}), firma=JSON.stringify(arr.map(g=>[g.id,g.fecha,g.concepto,g.importe,g.nota,g.sobre]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
+    $('#app').insertAdjacentHTML('beforeend',`<section class="panel"><h3>Revisión y conciliación mensual</h3><p class="small muted">Control local en este dispositivo. No bloquea modificaciones ni altera la contabilidad.</p><p id="revEstado"></p><label>Saldo inicial (€)<input id="revInicial" type="number" step="0.01"></label><label>Saldo real al cierre (€)<input id="revReal" type="number" step="0.01"></label><p id="revDif"></p><button class="btn" id="revGuardar" type="button">Guardar revisión</button> <button class="btn" id="revQuitar" type="button">Reabrir revisión</button></section>`);
+    $('#revInicial').value=saved.inicial??'';$('#revReal').value=saved.real??'';
+    const pintarRev=()=>{const i=$('#revInicial').value,r=$('#revReal').value;$('#revDif').textContent=i!==''&&r!==''?'Saldo esperado: '+eur(Number(i)+entra(arr)-sale(arr))+' € · Diferencia: '+eur(Number(r)-Number(i)-entra(arr)+sale(arr))+' €':'Introduce ambos saldos para conciliar.';};
+    $('#revEstado').textContent=saved.firma===firma?'Revisado':saved.firma?'Hay cambios desde la revisión':'Pendiente de revisión';
+    $('#revInicial').oninput=pintarRev;$('#revReal').oninput=pintarRev;pintarRev();
+    $('#revGuardar').onclick=()=>{if(S.pend.length||!S.online){toast('Espera a que termine la sincronización');return}store.set(key,{firma,inicial:$('#revInicial').value,real:$('#revReal').value});vMes()};
+    $('#revQuitar').onclick=()=>{store.set(key,{});vMes()};
+  }
   enlazarCuaderno(); enlazarBusqueda();
 }
 let buscaT;
