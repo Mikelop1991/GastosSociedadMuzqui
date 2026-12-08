@@ -401,7 +401,7 @@ const MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','no
 /* ====================== estado ====================== */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('muzki.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('muzki.' + k, JSON.stringify(v)); } catch (e) {} }
+  set(k, v) { try { localStorage.setItem('muzki.' + k, JSON.stringify(v)); return true; } catch (e) { console.warn('No se pudo guardar localmente',k); if(k==='pend'||k==='borrador'||k==='cfg'){const aviso=document.createElement('div');aviso.setAttribute('role','alert');aviso.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;padding:16px;background:#fff3cd;color:#392b00';aviso.textContent='No se ha podido guardar en este dispositivo. No cierres la aplicación hasta sincronizar o copiar tus datos.';if(!document.getElementById('storageWarning')){aviso.id='storageWarning';document.body.append(aviso)}} return false; } }
 };
 const pad = n => String(n).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -1633,7 +1633,7 @@ function arrancar() {
     const c = store.get('cache', null);
     if (c) { S.movs = c.movimientos.map(deFila); S.version = c.version; S.descarga = c.t; }
     S.pend.forEach(aplicarLocal);
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').then(reg=>{let aviso=false;const mostrar=()=>{if(aviso||!navigator.serviceWorker.controller)return;aviso=true;const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='position:fixed;bottom:90px;right:12px;z-index:9999;max-width:85vw';b.textContent='Nueva versión · Actualizar';b.onclick=()=>{if(S.pend.length){toast('Sincroniza los cambios antes de actualizar');return}if(S.tab==='nueva'||document.querySelector('[role="dialog"]')){toast('Termina la edición antes de actualizar');return}if(window.confirm('¿Recargar la aplicación? Guarda primero cualquier edición abierta.'))location.reload()};document.body.append(b)};navigator.serviceWorker.addEventListener('controllerchange',mostrar);reg.update().catch(()=>{})}).catch(e=>console.warn('Actualización no disponible',e));
   }
   render();
   if (!S.demo) { if (S.cfg) sincronizar(); else if (!S.movs.length) irA('ajustes'); }
