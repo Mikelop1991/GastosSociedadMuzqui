@@ -816,10 +816,18 @@ function enlazarResultados() {
 /* ---- Temporada (marzo a febrero, como la Excel) ---- */
 function vTemporada() {
   const y = temporadaDe(S.mes + '-01');
-  const temps = [...new Set(S.movs.filter(g => !esFiesta(g)).map(g => temporadaDe(g.fecha)).concat([temporadaDe(hoyISO())]))].sort();
+  const temps = [...new Set(S.movs.filter(g => !esFiesta(g)).map(g => temporadaDe(g.fecha)).concat([temporadaDe(hoyISO()), y]))].sort();
   const ms = mesesTemporada(y);
   const ee = ms.map(m => entra(delMes(m))), ss = ms.map(m => sale(delMes(m)));
   const E = suma(ee.map(importe => ({ importe }))), Sa = suma(ss.map(importe => ({ importe })));
+  const corte=mesHoy(), prevMs=mesesTemporada(y-1), comparables=ms.map((m,i)=>({m,i})).filter(x=>x.m<=corte);
+  const actualComparable=comparables.reduce((v,x)=>v+ee[x.i]-ss[x.i],0);
+  const previoComparable=comparables.reduce((v,x)=>v+entra(delMes(prevMs[x.i]))-sale(delMes(prevMs[x.i])),0);
+  const hayPrevio=comparables.some(x=>delMes(prevMs[x.i]).length);
+  const cerrados=ms.map((m,i)=>({m,i})).filter(x=>x.m<corte&&delMes(x.m).length);
+  const futuros=ms.filter(m=>m>=corte);
+  const media=cerrados.length?cerrados.reduce((v,x)=>v+ee[x.i]-ss[x.i],0)/cerrados.length:0;
+  const estimacion=E-Sa+futuros.reduce((v,m)=>v+media-(entra(delMes(m))-sale(delMes(m))),0);
   const mx = Math.max(...ee, ...ss, 1);
   const delT = S.movs.filter(g => !esFiesta(g) && temporadaDe(g.fecha) === y);
   const sobres = apuntes(delT).filter(a => a.sobre);
@@ -836,6 +844,7 @@ function vTemporada() {
       <div class="cifra"><b>${eur(E - Sa)} €</b><span>Beneficio</span></div>
       <div class="cifra"><b>${sobres.length}</b><span>Sobres · media ${sobres.length ? eur(suma(sobres) / sobres.length) : '0,00'} €</span></div>
     </div>
+    <section class="panel"><h3>Comparativa y previsión</h3><div class="cifras"><div class="cifra"><b>${hayPrevio?eur(actualComparable-previoComparable)+' €':'Sin histórico'}</b><span>Diferencia frente al mismo periodo anterior</span></div><div class="cifra"><b>${cerrados.length>=3&&futuros.length?eur(estimacion)+' €':'—'}</b><span>Resultado estimado al cierre</span></div></div><p class="small muted">Previsión orientativa: media del resultado de meses anteriores con movimientos, aplicada a los meses restantes. No representa saldo bancario. La comparación incluye el mes actual incompleto.</p></section>
     <section class="panel"><div class="panel-head"><h3>Mes a mes <span class="muted small" style="font-family:var(--f-ui);font-weight:400">· de marzo a febrero</span></h3><span class="ley"><span><i style="background:var(--olive)"></i>Ingresos</span><span><i style="background:var(--wine)"></i>Gastos</span></span></div>
       <div class="meses">${ms.map((m, i) => `<button type="button" class="mcol ${m === S.mes ? 'sel' : ''}" data-m="${m}" aria-label="${nombreMes(m)}: ingresos ${eur(ee[i])}, gastos ${eur(ss[i])} euros">
         <span class="par"><i class="e" style="height:${(ee[i] / mx * 100).toFixed(1)}%"></i><i class="s" style="height:${(ss[i] / mx * 100).toFixed(1)}%"></i></span><span>${MESES_C[+m.slice(5) - 1]}</span></button>`).join('')}</div>
