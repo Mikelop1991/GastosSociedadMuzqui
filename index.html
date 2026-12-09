@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
+<meta name="referrer" content="no-referrer">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sociedad Muzki</title>
@@ -322,6 +323,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #mesTxt[role=button]{cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:5px}
 #revEstado,#revDif{background:var(--paper);border-radius:12px;padding:12px;margin:0;font-variant-numeric:tabular-nums}
 @media(max-width:480px){.view{gap:16px}.mov{grid-template-columns:2.8em minmax(0,1fr) auto 18px;gap:7px}.mov .i{font-size:.95rem}.panel{gap:12px}}
+
+.cal-pagos{align-self:start}.cal-pagos summary{cursor:pointer;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}.cal-pagos summary::-webkit-details-marker{display:none}.cal-pagos summary::before{content:"▸";margin-right:4px}.cal-pagos[open] summary::before{content:"▾"}.cal-pagos-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:14px 0}.cal-pago-cab{text-align:center;font-size:11px;opacity:.7}.cal-pago-dia{display:grid;place-items:center;min-width:0;min-height:44px;background:transparent;border:1px solid currentColor;border-radius:8px;color:inherit;font:inherit;padding:5px 1px;opacity:.55}.cal-pago-dia.con,.cal-pago-dia:has(i){opacity:1}.cal-pago-dia.on{outline:2px solid currentColor;outline-offset:1px}.cal-pago-dia small,.cal-pago-dia i{font-size:10px;font-style:normal}.cal-pago-dia i{color:#bd6b16}.cal-pago-linea{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #8883}.cal-pago-linea b{white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -508,15 +511,44 @@ async function api(method, body) {
   if (!/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(S.cfg.url)) throw new Error('DIRECCION');
   if (!S.cfg.k) throw new Error('CLAVE');
   const u = S.cfg.url + (method === 'GET' ? '?k=' + encodeURIComponent(S.cfg.k) + (body && body.v ? '&v=' + encodeURIComponent(body.v) : '') : '');
-  const r = await fetch(u, method === 'GET' ? { cache: 'no-store' } : { method: 'POST', body: JSON.stringify(Object.assign({ k: S.cfg.k }, body)) });
-  const txt = await r.text();
+  const ctl=typeof AbortController==='function'?new AbortController():null;
+  const timer=ctl?setTimeout(()=>ctl.abort(),75000):null;let txt;
+  try{
+    const r=await fetch(u,Object.assign(method==='GET'?{cache:'no-store'}:{method:'POST',body:JSON.stringify(Object.assign({k:S.cfg.k},body))},ctl?{signal:ctl.signal}:{}));
+    if(!r.ok)throw Error('network HTTP '+r.status);
+    txt=await r.text();
+  }catch(e){throw Error('network: '+(e.name==='AbortError'?'timeout':'No se pudo completar la consulta'));}
+  finally{clearTimeout(timer);}
   let j; try { j = JSON.parse(txt); } catch (e) { throw new Error('NOJSON'); }
+  if(!j||typeof j.ok!=='boolean')throw Error('NOJSON');
   if (!j.ok) throw new Error(j.error || 'Error');
   return j;
 }
 /* fallos que se arreglan solos al reintentar (sin internet, Google ocupado…): lo pendiente se queda en la cola */
 const esPasajero = e => /CLAVE|DIRECCION|NOJSON|OCUPADO|fetch|network|Load failed|timeout|tiempo de espera|lock|Servic/i.test(String(e && e.message || e));
 let sincronizando = false, repetir = false;
+// Solo eliminar operaciones confirmadas y tras conservar los rechazos.
+function confirmarLote(lote,hechos){
+  if(!Array.isArray(hechos))return false;
+  const terminadas=[],rechazos=[];
+  lote.forEach((op,i)=>{
+    const h=hechos[i];
+    if(!h||typeof h.ok!=='boolean'||(!h.ok&&esPasajero(new Error(h.error||''))))return;
+    terminadas.push(op);if(!h.ok)rechazos.push({op,respuesta:h});
+  });
+  if(rechazos.length){
+    const k='rechazados:'+JSON.stringify(S.cfg),prev=store.get(k,[]);
+    const nuevos=rechazos.filter(x=>!prev.some(y=>JSON.stringify(y.op)===JSON.stringify(x.op)&&JSON.stringify(y.respuesta)===JSON.stringify(x.respuesta)));
+    if(nuevos.length&&!store.set(k,[...prev,...nuevos.map(x=>({fecha:new Date().toISOString(),...x}))]))throw Error('No se pudieron conservar los cambios rechazados');
+  }
+  if(terminadas.length){
+    const fin=new Set(terminadas),nueva=S.pend.filter(op=>!fin.has(op));
+    if(!store.set('pend',nueva))throw Error('No se pudo guardar la cola. No cierres la aplicación.');
+    S.pend=nueva;
+  }
+  if(rechazos.length)avisarRechazo(rechazos.map(x=>x.respuesta));
+  return terminadas.length===lote.length;
+}
 async function enviarPendientes() {
   let conDatos = null;   // la última respuesta, si trae los datos ya al día (script nuevo)
   while (S.pend.length) {
@@ -529,16 +561,12 @@ async function enviarPendientes() {
       // un script antiguo rechaza el lote entero: se manda de uno en uno para saber cuál falla
       hechos = [];
       for (const op of lote) {
-        try { hechos.push(((await api('POST', { ops: [op] })).hechos || [])[0] || { ok: true }); }
+        try { hechos.push(((await api('POST', { ops: [op] })).hechos || [])[0] || null); }
         catch (e2) { if (esPasajero(e2)) throw e2; hechos.push({ ok: false, error: String(e2.message || e2) }); }
       }
     }
-    // sale de la cola solo lo enviado en este lote: lo apuntado mientras tanto se queda para la siguiente vuelta
-    const rechazados=lote.map((op,i)=>({op,respuesta:hechos[i]})).filter(x=>x.respuesta?.ok===false);
-    if(rechazados.length){const k='rechazados:'+JSON.stringify(S.cfg);const prev=store.get(k,[]);if(!store.set(k,[...prev,...rechazados.map(x=>({fecha:new Date().toISOString(),...x}))]))throw Error('No se pudieron conservar los cambios rechazados');}
-    S.pend = S.pend.filter(op => !lote.includes(op)); store.set('pend', S.pend);
-    const malos = hechos.filter(h => h && h.ok === false);
-    if (malos.length) avisarRechazo(malos);
+    const parcial=confirmarLote(lote,hechos);
+    if(!parcial)throw Error('network: confirmación incompleta; los cambios restantes siguen en cola');
   }
   return conDatos;
 }
@@ -806,6 +834,27 @@ function htmlBusqueda() {
     <section class="cuaderno"><div class="cu-head"><h3>«${esc(S.busca.trim())}»</h3><span class="small muted">Toca para corregir</span></div>${res.map(fila).join('')}</section>`
     : `<div class="panel"><p style="margin:0"><b>Nada con «${esc(S.busca.trim())}»</b></p><p class="small muted" style="margin:0">Prueba con otra palabra${S.buscaTodo ? '' : ' o busca en todos los años'}.</p></div>`}`;
 }
+
+/* Calendario de movimientos reales; los habituales son solo recordatorios orientativos. */
+function calendarioMovimientos(ym,arr,habituales){
+ const [y,m]=ym.split('-').map(Number),n=new Date(y,m,0).getDate(),offset=(new Date(y,m-1,1).getDay()+6)%7;
+ const dias=new Map();for(const g of arr){const d=+g.fecha.slice(8,10);if(d>=1&&d<=n){if(!dias.has(d))dias.set(d,[]);dias.get(d).push(g);}}
+ const esperados=new Map();for(const h of habituales){const d=Math.min(n,+h.fecha.slice(8,10));if(d<1)continue;if(!esperados.has(d))esperados.set(d,[]);esperados.get(d).push(h);}
+ const etiqueta=g=>C[g.concepto]?.n||g.concepto;
+ const importe=g=>(C[g.concepto]?.t==='i'?'+':'−')+eur(g.importe)+' €';
+ const celdas=Array(offset).fill('<span aria-hidden="true"></span>');
+ for(let d=1;d<=n;d++){const l=dias.get(d)||[],p=esperados.get(d)||[];celdas.push('<button type="button" class="cal-pago-dia '+(l.length?'con':'')+'" data-cal-dia="'+d+'" aria-label="Día '+d+': '+l.length+' apuntes, '+p.length+' habituales pendientes"><b>'+d+'</b><small>'+(l.length?'● '+l.length:'&nbsp;')+'</small>'+(p.length?'<i>· '+p.length+'</i>':'')+'</button>');}
+ return '<details class="panel cal-pagos" id="calPagos"><summary><b>Calendario de '+nombreMes(ym)+'</b><span class="small muted">Apuntes y recordatorios</span></summary><div class="cal-pagos-grid">'+['L','M','X','J','V','S','D'].map(x=>'<span class="cal-pago-cab">'+x+'</span>').join('')+celdas.join('')+'</div><p class="small muted">● Movimientos registrados · número naranja: habitual pendiente, día aproximado.</p><div id="calPagoDetalle" class="small" aria-live="polite">Pulsa un día para consultar sus movimientos.</div></details>';
+}
+function enlazarCalendarioMovimientos(ym,arr,habituales){
+ const panel=$('#calPagos');if(!panel)return;panel.querySelectorAll('[data-cal-dia]').forEach(b=>b.onclick=()=>{
+  const d=+b.dataset.calDia,n=new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate();
+  panel.querySelectorAll('[data-cal-dia]').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b));});
+  const l=arr.filter(g=>+g.fecha.slice(8,10)===d),p=habituales.filter(g=>Math.min(n,+g.fecha.slice(8,10))===d);
+  const fila=(g,pend)=>'<div class="cal-pago-linea"><span>'+esc(C[g.concepto]?.n||g.concepto)+(g.nota?' · '+esc(g.nota):'')+(pend?' <small>(orientativo)</small>':'')+'</span><b>'+(C[g.concepto]?.t==='i'?'+':'−')+eur(g.importe)+' €</b></div>';
+  $('#calPagoDetalle').innerHTML='<b>Día '+d+'</b>'+l.map(g=>fila(g,false)).join('')+p.map(g=>fila(g,true)).join('')+(!l.length&&!p.length?'<p class="muted">Sin apuntes ni recordatorios.</p>':'');
+ });
+}
 function vMes() {
   const ym = S.mes, arr = delMes(ym);
   const caja = `<div class="buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -819,11 +868,12 @@ function vMes() {
   const bars = (l, cls) => { const mx = l.length ? l[0][1] : 1; return l.length ? `<div class="barras ${cls}">${l.map(([c, v]) => `<div class="barra"><span>${c.sobre ? 'Sobres · ' : ''}${c.n}</span><b>${eur(v)} €</b><div class="t"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></div></div>`).join('')}</div>` : '<p class="muted" style="margin:0">Nada todavía.</p>'; };
   $('#app').innerHTML = `<div class="view">${caja}<div class="view two">
     ${htmlCuaderno(ym)}
-    <div style="display:grid;gap:16px">
+    <div style="display:grid;gap:16px">${calendarioMovimientos(ym,arr,ym>=mesHoy()?faltan(ym).map(x=>x.ult):[])}
       <section class="panel"><div class="panel-head"><h3 class="entra">Ingresos</h3><b class="num entra">${eur(entra(arr))} €</b></div>${bars(lista('i'), 'i')}</section>
       <section class="panel"><div class="panel-head"><h3 class="sale">Gastos</h3><b class="num sale">${eur(sale(arr))} €</b></div>${bars(lista('g'), 'g')}</section>
     </div>
   </div></div>`;
+  enlazarCalendarioMovimientos(ym,arr,ym>=mesHoy()?faltan(ym).map(x=>x.ult):[]);
   const anterior=delMes(mover(ym,-1));
   const cambios=RECIBOS.flatMap(r=>{const es=g=>g.concepto===r.k&&(!r.re||r.re.test(g.nota));const x=arr.filter(es),p=anterior.filter(es);if(x.length!==1||p.length!==1||p[0].importe<=0)return [];const dif=x[0].importe-p[0].importe;return dif>=1&&dif/p[0].importe>=.05?[{nombre:C[r.k]?.n||r.k,dif,antes:p[0].importe,ahora:x[0].importe}]:[]});
   $('#app').insertAdjacentHTML('beforeend',`<section class="panel"><h3>Evolución de recibos</h3>${cambios.length?cambios.map(x=>`<p>${esc(x.nombre)} · ${eur(x.antes)} → ${eur(x.ahora)} € <b class="sale">+${eur(x.dif)} €</b></p>`).join(''):'<p class="muted">Sin subidas detectadas en recibos comparables.</p>'}<p class="small muted">Comparación con el mes anterior: recibos únicos, subida mínima de 1 € y 5 %.</p></section>`);
@@ -1458,11 +1508,18 @@ async function imprimirInforme(per) {
       partes.forEach(([t, v, c]) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); col('ink2'); doc.text(t, x, y + 4.4); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); col(c); doc.text(v, x, y + 8.8); x += t.length > 12 ? 44 : 32; });
       y += 15;
     }
+    // Anexo de evolución real y saldo del periodo (no es saldo bancario).
+    doc.addPage();doc.setFont('helvetica','bold');doc.setFontSize(15);col('ink');doc.text('Evolución y detalle de las cuentas',L,18);
+    doc.setFont('helvetica','normal');doc.setFontSize(9);col('ink2');doc.text('Resultado de ingresos menos gastos registrados; fiestas por separado.',L,25);
+    let acumulado=0;
+    doc.autoTable({startY:31,margin:{left:L,right:L,bottom:13,top:15},theme:'striped',styles:{fontSize:9,cellPadding:2},headStyles:{fillColor:C_.ink},head:[['MES','INGRESOS','GASTOS','RESULTADO','ACUMULADO']],body:d.filas.map(f=>{acumulado+=f.e-f.s;return [d.nombre(f.m),f.vacio?'—':num(f.e),f.vacio?'—':num(f.s),f.vacio?'—':num(f.e-f.s),num(acumulado)];}),columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'}}});
+    y=doc.lastAutoTable.finalY+10;
+    if(y>245){doc.addPage();y=24;}
     // firmas
     y = Math.max(y + 10, 262);
     doc.setDrawColor(...C_.ink); doc.setLineWidth(0.3); doc.line(L, y, L + 80, y); doc.line(R - 80, y, R, y);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); col('ink2'); doc.text('Presenta', L, y + 4); doc.text('Visto bueno', R - 80, y + 4);
-    if (doc.getNumberOfPages() > 1) for (let p = 1; p <= doc.getNumberOfPages(); p++) { doc.setPage(p); doc.setFontSize(7); col('ink2'); doc.text(`${p} / ${doc.getNumberOfPages()}`, R, 290, { align: 'right' }); }
+    for (let p = 1; p <= doc.getNumberOfPages(); p++) { doc.setPage(p); doc.setFontSize(7); col('ink2'); doc.text(`${p} / ${doc.getNumberOfPages()}`, R, 290, { align: 'right' }); }
     doc.setProperties({ title: 'Informe de cuentas · Sociedad Muzki · ' + d.titulo, author: 'Sociedad Muzki' });
     const blob = doc.output('blob');
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = d.archivo;
@@ -1575,7 +1632,7 @@ function vAjustes() {
 
 /* ====================== arranque ====================== */
 $$('nav.tabs button').forEach(b => b.onclick = () => irA(b.dataset.tab));
-function elegirPeriodo(){if(S.tab==='fiestas')return;const d=document.createElement('dialog');d.style.cssText='max-width:90%;padding:20px;border-radius:16px;border:1px solid #888';d.innerHTML='<form method="dialog"><label>Elegir mes <input type="month" id="periodoRapido" required></label><p><button value="actual">Mes actual</button> <button value="cancelar">Cancelar</button> <button value="ir">Ir</button></p></form>';document.body.append(d);d.querySelector('input').value=S.mes;d.addEventListener('close',()=>{const v=d.querySelector('input').value;if(d.returnValue==='actual')S.mes=mesHoy();else if(d.returnValue==='ir'&&/^\\d{4}-(0[1-9]|1[0-2])$/.test(v))S.mes=v;d.remove();render()});d.showModal()}
+function elegirPeriodo(){if(S.tab==='fiestas')return;const d=document.createElement('dialog');d.style.cssText='max-width:90%;padding:20px;border-radius:16px;border:1px solid #888';d.innerHTML='<form method="dialog"><label>Elegir mes <input type="month" id="periodoRapido" required></label><p><button value="actual">Mes actual</button> <button value="cancelar">Cancelar</button> <button value="ir">Ir</button></p></form>';document.body.append(d);d.querySelector('input').value=S.mes;d.addEventListener('close',()=>{const v=d.querySelector('input').value;if(d.returnValue==='actual')S.mes=mesHoy();else if(d.returnValue==='ir'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v))S.mes=v;d.remove();render()});d.showModal()}
 $('#mesTxt').onclick=elegirPeriodo;$('#mesTxt').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();elegirPeriodo()}};
 $('#mPrev').onclick = () => { if (S.tab === 'fiestas') S.fAnio--; else S.mes = mover(S.mes, -1); transicion(render, 'atras'); };
 $('#mNext').onclick = () => { if (S.tab === 'fiestas') { if (S.fAnio < Math.max(...aniosFiestas()) + 1) S.fAnio++; } else S.mes = mover(S.mes, 1); transicion(render, 'adelante'); };
