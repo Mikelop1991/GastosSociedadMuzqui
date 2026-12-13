@@ -4,7 +4,7 @@
  * La hoja debe tener una pestaña "Movimientos" con la fila 1: id, fecha, concepto, importe, nota, sobre, creado, modificado.
  *
  * Primera vez:
- *   1. Escribe tu clave en CLAVE_APP (aquí abajo), entre las comillas. Solo letras y números.
+ *   1. Ejecuta configurar y consulta CLAVE en las propiedades del script.
  *   2. Implementar > Nueva implementación > Aplicación web
  *      (Ejecutar como: yo · Quién tiene acceso: cualquier usuario). Copia la URL que acaba en /exec.
  *   3. Opcional: ejecuta una vez `activarCopias` para guardar una copia de la hoja cada lunes.
@@ -13,7 +13,7 @@
  *      y se guarda una copia en la carpeta «Muzki · Excel» de Drive. `probarEnvio` la manda ahora mismo.
  */
 
-// ⬇⬇ ENVÍO DE LA EXCEL CADA MES ⬇⬇
+// Compatibilidad con instalaciones anteriores. Deja vacío para usar las propiedades del script.
 const CORREO_EXCEL = '';      // uno o varios correos separados por comas
 const URL_PLANTILLA = '';     // la plantilla de la app: https://<usuario>.github.io/<repo>/plantilla.xlsx
 
@@ -29,21 +29,20 @@ const CATEGORIAS = ['IBERDROLA', 'LEÑA', 'INTERNET', 'URTASUN', 'BEBIDA', 'MANC
 
 /** Muestra la clave que está usando el script (o genera una si no hay ninguna). */
 function configurar() {
-  if (CLAVE_APP) { Logger.log('Clave de la app: ' + CLAVE_APP); return CLAVE_APP; }
+  if (CLAVE_APP) { return CLAVE_APP; }
   const props = PropertiesService.getScriptProperties();
   let clave = props.getProperty('CLAVE');
   if (!clave) {
     clave = Utilities.getUuid().replace(/-/g, '').slice(0, 20);
     props.setProperty('CLAVE', clave);
   }
-  Logger.log('Clave de la app: ' + clave);
+  Logger.log('Configuración lista. Consulta CLAVE en las propiedades del script.');
   return clave;
 }
 
 function doGet(e) {
   return responder_(() => {
-    // sin clave: dice qué script es, para comprobar que la URL apunta al sitio bueno
-    if (!e.parameter.k) return { ok: false, error: 'FALTA_CLAVE', app: 'Sociedad Muzki', hoja: SpreadsheetApp.getActive().getName(), claveConfigurada: !!claveActual_() };
+    if (!e.parameter.k) return { ok:false, error:'FALTA_CLAVE' };
     comprobarClave_(e.parameter.k);
     const v = version_();
     if (e.parameter.v && e.parameter.v === v) return { ok: true, sinCambios: true, version: v, hora: new Date().toISOString() };
@@ -65,6 +64,13 @@ function doPost(e) {
   return responder_(() => {
     const p = JSON.parse(e.postData.contents);
     comprobarClave_(p.k);
+    if (p.lectura === true && Array.isArray(p.ops) && !p.ops.length) {
+      
+      const v = version_();
+      const meta = {ok:true, version:v, hora:new Date().toISOString(), lecturaPost:true};
+      if (p.v && p.v === v) return Object.assign(meta, {sinCambios:true});
+      return Object.assign(meta, datos_());
+    }
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) throw new Error('OCUPADO');
     try {
@@ -111,7 +117,7 @@ function aplicar_(op) {
       // copia de seguridad antes de borrar
       const papelera = SpreadsheetApp.getActive().getSheetByName('Papelera') ||
         SpreadsheetApp.getActive().insertSheet('Papelera');
-      papelera.appendRow(hoja.getRange(fila, 1, 1, CAMPOS.length).getValues()[0].concat([ahora]));
+      papelera.appendRow(hoja.getRange(fila, 1, 1, CAMPOS.length).getValues()[0].map(textoCelda_).concat([ahora]));
       hoja.deleteRow(fila);
     }
     return { accion: 'borrar', id: op.id };
@@ -124,7 +130,7 @@ function limpiar_(g) {
   if (CATEGORIAS.indexOf(cat) < 0) throw new Error('Concepto desconocido: ' + g.concepto);
   const importe = Math.round(Number(g.importe) * 100) / 100;
   if (!isFinite(importe) || importe <= 0) throw new Error('Importe no válido');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(g.fecha || ''))) throw new Error('Fecha no válida');
+  if (!fechaReal_(g.fecha)) throw new Error('Fecha no válida');
   return { id: g.id || '', fecha: g.fecha, concepto: cat, importe: importe, nota: String(g.nota || '').slice(0, 200), sobre: String(g.sobre || '').slice(0, 40) };
 }
 
@@ -139,12 +145,20 @@ function leerGastos_() {
       String(v[2]), Number(v[3]) || 0, String(v[4] || ''), String(v[5] || '')]);
 }
 
+function fechaReal_(valor) {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const d = new Date(valor + 'T00:00:00Z');
+  return !isNaN(d.getTime()) && d.toISOString().slice(0,10) === valor;
+}
+function textoCelda_(x) {
+  return typeof x === 'string' && /^\s*=/.test(x) ? "'" + x : x;
+}
 function aFila_(g) {
   return CAMPOS.map(c => {
     const x = g[c];
     if (x === undefined || x === null) return '';
     if (c === 'fecha') { const p = String(x).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
-    return x;
+    return textoCelda_(x);
   });
 }
 
