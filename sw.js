@@ -1,5 +1,5 @@
 // GastosSociedadMuzqui: solo recursos públicos, sin datos ni credenciales de Google.
-const CACHE='muzki-v15-visual1';
+const CACHE='muzki-v15-visual2';
 const BASE=['./', 'index.html', 'manifest.json', 'plantilla.xlsx', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 const PREFIJO='muzki-';
 self.addEventListener('install',e=>{
