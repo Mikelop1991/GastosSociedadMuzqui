@@ -10,7 +10,7 @@
  *   3. Opcional: ejecuta una vez `activarCopias` para guardar una copia de la hoja cada lunes.
  *   4. Opcional: rellena CORREO_EXCEL y URL_PLANTILLA y ejecuta una vez `activarEnvioMensual`:
  *      el día 1 de cada mes llega por correo la Excel del año (marzo a febrero) con el mes recién cerrado,
- *      y se guarda una copia en la carpeta «Muzki · Excel» de Drive. `probarEnvio` la manda ahora mismo.
+ *      y se guarda una copia en la carpeta «Muzki · Excel» de Drive. `probarEnvio` valida el Excel sin enviar ni archivar.
  */
 
 // ⬇⬇ ENVÍO DE LA EXCEL CADA MES ⬇⬇
@@ -61,6 +61,28 @@ function subirVersion_() { PropertiesService.getScriptProperties().setProperty('
 /** Se ejecuta solo al editar la hoja a mano: así la app se entera del cambio. */
 function onEdit() { try { subirVersion_(); } catch (err) { /* sin permiso en este contexto: la app refresca igual cada 10 min */ } }
 
+// Comparar antes de escribir, dentro del bloqueo. Los clientes anteriores
+// siguen enviando operaciones sin instantánea.
+function conflictos_(ops, leer) {
+  const bloqueados = new Set();
+  if (!ops.some(op => op && Array.isArray(op.anterior))) return bloqueados;
+  const filas = new Map(leer().map(f => [String(f[0]), f]));
+  const grupos = new Set();
+  const id = op => String(op.id || (op.mov && op.mov.id) || '');
+  const grupo = op => {
+    const sobre = op.mov && op.mov.sobre || op.anterior && op.anterior[5];
+    return sobre ? 'sobre:' + sobre : 'fila:' + id(op);
+  };
+  ops.forEach(op => {
+    if (!op || !Array.isArray(op.anterior)) return;
+    const actual = filas.get(id(op));
+    if (!actual && op.accion === 'borrar') return;
+    if (JSON.stringify(actual) !== JSON.stringify(op.anterior)) grupos.add(grupo(op));
+  });
+  ops.forEach(op => { if (op && grupos.has(grupo(op))) bloqueados.add(op); });
+  return bloqueados;
+}
+
 function doPost(e) {
   return responder_(() => {
     const p = JSON.parse(e.postData.contents);
@@ -68,8 +90,22 @@ function doPost(e) {
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) throw new Error('OCUPADO');
     try {
+      // La ruta abreviada nunca acepta escrituras junto con una lectura.
+      if (p.lectura === true) {
+        if (!Array.isArray(p.ops) || p.ops.length) throw Error('Lectura incompatible con cambios');
+        const version = version_();
+        const base = {ok:true, lecturaPost:true, version, hora:new Date().toISOString()};
+        if (p.v && p.v === version) return Object.assign(base, {sinCambios:true});
+        return Object.assign(base, datos_());
+      }
       // cada apunte por separado: si uno falla, los demás se guardan igual y la app sabe cuál no entró
-      const hechos = (p.ops || [p]).map(op => {
+      const ops = p.ops || [p];
+      let conflictos;
+      try { conflictos = conflictos_(ops, leerGastos_); }
+      catch (err) { throw Error('OCUPADO: no se pudo verificar el estado anterior'); }
+      const hechos = ops.map(op => {
+        if (conflictos.has(op)) return {ok:false, accion:op.accion,
+          error:'Conflicto de edición. Revisa los cambios rechazados en Ajustes.'};
         try { return Object.assign({ ok: true }, aplicar_(op)); }
         catch (err) { return { ok: false, accion: op && op.accion, error: String(err.message || err) }; }
       });
@@ -119,12 +155,18 @@ function aplicar_(op) {
   throw new Error('Acción desconocida');
 }
 
+function fechaReal_(valor) {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const d = new Date(valor + 'T00:00:00Z');
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === valor;
+}
+
 function limpiar_(g) {
   const cat = String(g.concepto || '').toUpperCase().trim();
   if (CATEGORIAS.indexOf(cat) < 0) throw new Error('Concepto desconocido: ' + g.concepto);
   const importe = Math.round(Number(g.importe) * 100) / 100;
   if (!isFinite(importe) || importe <= 0) throw new Error('Importe no válido');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(g.fecha || ''))) throw new Error('Fecha no válida');
+  if (!fechaReal_(g.fecha)) throw new Error('Fecha no válida');
   return { id: g.id || '', fecha: g.fecha, concepto: cat, importe: importe, nota: String(g.nota || '').slice(0, 200), sobre: String(g.sobre || '').slice(0, 40) };
 }
 
@@ -144,6 +186,8 @@ function aFila_(g) {
     const x = g[c];
     if (x === undefined || x === null) return '';
     if (c === 'fecha') { const p = String(x).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+    // Sheets interpreta como fórmula las cadenas que comienzan con igual.
+    if (typeof x === 'string' && x.startsWith('=')) return "'" + x;
     return x;
   });
 }
@@ -206,9 +250,11 @@ function activarEnvioMensual() {
   Logger.log('Listo: el día 1 de cada mes se enviará la Excel a ' + CORREO_EXCEL);
 }
 /** Para probar: envía ya la Excel con el mes pasado. */
-function probarEnvio() { enviarExcelMensual(); }
+// Vista previa sin correo ni archivos en Drive.
+function probarEnvio() { return prepararEnvio_(true); }
+function enviarExcelMensual() { return prepararEnvio_(false); }
 
-function enviarExcelMensual() {
+function prepararEnvio_(prueba) {
   const hoy = new Date();
   const cerrado = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);           // el mes que acaba de terminar
   const ym = cerrado.getFullYear() + '-' + ('0' + (cerrado.getMonth() + 1)).slice(-2);
@@ -221,10 +267,28 @@ function enviarExcelMensual() {
   const sobres = {}; delMes.forEach(m => { if (m.sobre) sobres[m.sobre] = 1; });
   const e = n => n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
   const mes = MESES_N[cerrado.getMonth()] + ' ' + cerrado.getFullYear();
+  if (prueba) {
+    Logger.log('Excel generado para ' + ym + ' sin enviar ni archivar.');
+    return ym;
+  }
+  const props = PropertiesService.getScriptProperties();
+  const clave = 'CIERRE_' + ym;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const estado = props.getProperty(clave);
+    if (estado === 'REVISAR') throw Error('Verifica Drive y el correo enviado antes de repetir ' + ym);
+    if (estado) return estado;
+    // Si hay una interrupción tras iniciar el envío, no duplicarlo automáticamente.
+    props.setProperty(clave, 'REVISAR');
+  } finally { lock.releaseLock(); }
   // copia en Drive
   const it = DriveApp.getFoldersByName('Muzki · Excel');
   (it.hasNext() ? it.next() : DriveApp.createFolder('Muzki · Excel')).createFile(blob.copyBlob().setName('Gastos_Muzqui_' + anio + '-' + (anio + 1) + ' (' + mes + ').xlsx'));
-  if (!CORREO_EXCEL) return;
+  if (!CORREO_EXCEL) {
+    props.setProperty(clave, 'ARCHIVADO');
+    return 'ARCHIVADO';
+  }
   MailApp.sendEmail({
     to: CORREO_EXCEL,
     subject: 'Sociedad Muzki · cuentas de ' + mes,
@@ -233,6 +297,8 @@ function enviarExcelMensual() {
       '<p>Va adjunta la Excel del año ' + anio + '-' + (anio + 1) + ' con todo lo apuntado hasta el ' + ('0' + new Date(hoy.getFullYear(), hoy.getMonth(), 0).getDate()).slice(-2) + ' de ' + MESES_N[cerrado.getMonth()] + '.</p>',
     attachments: [blob]
   });
+  props.setProperty(clave, 'ENVIADO');
+  return 'ENVIADO';
 }
 
 function excelDelAnio_(anio, movs) {

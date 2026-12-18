@@ -1,8 +1,11 @@
 # Sociedad Muzki
 
+[Versión 15 · cambios, instalación segura y reversión](VERSION.md)
+
+
 Las cuentas de la soci: apuntar un sobre (cena, bebida y leña) o un recibo en dos toques, y sacar la misma Excel de siempre (`Gastos_Muzqui_<año>-<año+1>.xlsx`, el año de la soci va de marzo a febrero).
 
-- **App**: `index.html` (PWA, sin dependencias). Se publica con GitHub Pages.
+- **App**: `index.html` (PWA, sin compilación). Se publica con GitHub Pages.
 - **Datos**: una hoja de Google Sheets (`Muzki_datos_app`, sube `Muzki_datos_app.xlsx` a Drive y ábrela con Hojas de cálculo) con la pestaña `Movimientos` (id, fecha, concepto, importe, nota, sobre, creado, modificado). Cada sobre son hasta tres filas (SOBRE CENA, SOBRE BEBIDA, SOBRE LEÑA) con el mismo código en `sobre`.
 - **Back**: `Code.gs`, pegado en Extensiones → Apps Script de esa hoja e implementado como aplicación web (ejecutar como: yo · acceso: cualquier usuario).
 - **Excel**: `plantilla.xlsx` es la Excel de la soci vacía, sin ningún dato, con la identidad de la app (escudo, verde entra / rojo sale). RESUMEN con tarjetas y gráficos, un mes por pestaña (mismas columnas de siempre, totales en la fila 4, datos desde la 6) y FIESTAS. `{ANIO}` y `{FIESTAS}` se cambian por el año al rellenarla. La app la rellena en el propio aparato: un sobre por fila, cada pago o ingreso en su fila, con «Observaciones» como antes.
@@ -15,7 +18,7 @@ La app se configura sola al abrir el enlace de instalación `…/<repo>/#u=<URL 
 
 ## La Excel por correo cada mes
 
-En `Code.gs` rellena `CORREO_EXCEL` (uno o varios correos separados por comas) y `URL_PLANTILLA` (`https://<usuario>.github.io/<repo>/plantilla.xlsx`), guarda y ejecuta una vez `activarEnvioMensual` (Google pedirá permiso para Gmail, Drive y conexiones externas). El día 1 de cada mes, hacia las 8, llega un correo con el resumen del mes cerrado y la Excel del año (marzo a febrero) adjunta, y se guarda una copia en la carpeta «Muzki · Excel» de Drive. `probarEnvio` lo manda en el momento.
+En `Code.gs` rellena `CORREO_EXCEL` (uno o varios correos separados por comas) y `URL_PLANTILLA` (`https://<usuario>.github.io/<repo>/plantilla.xlsx`), guarda y ejecuta una vez `activarEnvioMensual` (Google pedirá permiso para Gmail, Drive y conexiones externas). El día 1 de cada mes, hacia las 8, llega un correo con el resumen del mes cerrado y la Excel del año (marzo a febrero) adjunta, y se guarda una copia en la carpeta «Muzki · Excel» de Drive. `probarEnvio` solo valida la generación del Excel, sin enviar ni archivar.
 
 ## Probar sin Google
 
