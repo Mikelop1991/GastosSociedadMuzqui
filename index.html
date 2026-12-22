@@ -1776,16 +1776,16 @@ function vFiestas() {
     try{
       await cargarMotorPDF();
       const doc=new window.jspdf.jsPDF({compress:true});
-      doc.setFillColor(91,34,40);doc.rect(0,0,210,41,'F');doc.setTextColor(255);
-      doc.setFontSize(11);doc.text('SOCIEDAD MUZKI    /    CUENTA INDEPENDIENTE',14,14);
-      doc.setFontSize(22);doc.text('Fiestas '+y,14,30);
-      doc.setTextColor(73,38,34);doc.setFontSize(11);
+      doc.setFillColor(16,61,57);doc.roundedRect(10,6,190,35,6,6,'F');doc.setTextColor(255);
+      doc.setFontSize(11);doc.text('Sociedad Muzki · cuenta aparte',16,17);
+      doc.setFont('times','bold');doc.setFontSize(24);doc.text('Fiestas '+y,16,31);doc.setFont('helvetica','normal');
+      doc.setTextColor(23,46,45);doc.setFontSize(11);
       doc.text('Resultado registrado    '+eur(I-G)+' €',14,53);
-      doc.autoTable({startY:60,margin:{bottom:18},headStyles:{fillColor:[91,34,40]},
+      doc.autoTable({startY:60,margin:{bottom:18},headStyles:{fillColor:[16,61,57]},
         head:[['Fecha','Actividad','Ingresos','Gastos','Resultado']],
         body:todas.map(l=>[l.fecha,l.concepto+(l.ayto?' (Ayto.)':''),eur(l.ingreso),eur(l.gasto),eur(l.ingreso-l.gasto)]),
         foot:[['','Total (€)',eur(I),eur(G),eur(I-G)]],showFoot:'lastPage',
-        footStyles:{fillColor:[91,34,40]},columnStyles:{2:{halign:'right'},3:{halign:'right'},4:{halign:'right'}}});
+        footStyles:{fillColor:[16,61,57]},columnStyles:{2:{halign:'right'},3:{halign:'right'},4:{halign:'right'}}});
       doc.save('Muzki-Fiestas-'+y+'.pdf');
     }catch(e){toast('No se pudo preparar el PDF de fiestas. Comprueba la conexión.')}
     finally{informe.disabled=false}
@@ -2149,14 +2149,15 @@ async function imprimirInforme(per) {
     await cargarMotorPDF();
     const d = datosInforme(per), esc_ = await escudoPng();
     const doc = new window.jspdf.jsPDF({ compress:true, unit: 'mm', format: 'a4', orientation: 'portrait' });
-    const C_ = { ink: [51, 38, 28], ink2: [122, 102, 86], rule: [239, 227, 207], kraft: [247, 230, 194], g: [46, 139, 75], gS: [225, 244, 229], r: [207, 62, 79], rS: [253, 231, 233], em: [238, 125, 46], emS: [255, 240, 226] };
+    const C_ = { ink: [23, 46, 45], ink2: [83, 105, 98], rule: [222, 223, 214], kraft: [225, 239, 232], g: [18, 97, 68], gS: [225, 239, 232], r: [175, 57, 55], rS: [250, 234, 232], em: [179, 91, 20], emS: [255, 235, 205] };
     const L = 13, W = 184, R = L + W, num = v => eur(v) + ' €';
     const col = (k, f = 'setTextColor') => doc[f](...C_[k]);
     // cabecera
-    doc.setFillColor(...C_.kraft); doc.roundedRect(L, 11, W, 22, 3, 3, 'F');
+    doc.setFillColor(16, 61, 57); doc.roundedRect(L, 9, W, 25, 6, 6, 'F');
+    if (esc_) { doc.setFillColor(255, 254, 250); doc.roundedRect(L + 1.5, 11.5, 19, 20, 3, 3, 'F'); }
     if (esc_) { const h = 18, w = h * esc_.w / esc_.h; doc.addImage(esc_.src, 'PNG', L + 3, 13, w, h); }
-    doc.setFont('times', 'bold'); doc.setFontSize(19); col('ink'); doc.text('SOCIEDAD MUZKI', L + 22, 21);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); col('ink2'); doc.text('Informe de cuentas · ' + d.titulo, L + 22, 28);
+    doc.setFont('times', 'bold'); doc.setFontSize(19); doc.setTextColor(255, 255, 255); doc.text('Sociedad Muzki', L + 25, 21);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text('Informe de cuentas · ' + d.titulo, L + 25, 28);
     const hoy = new Date(); doc.setFontSize(7.5);
     doc.text(`Hecho el ${hoy.getDate()} de ${MESES_L[hoy.getMonth()]} de ${hoy.getFullYear()}`, R - 4, 19, { align: 'right' });
     if (d.hastaHoy) doc.text(`Datos hasta ese día`, R - 4, 23, { align: 'right' });
@@ -2180,7 +2181,7 @@ async function imprimirInforme(per) {
       foot: [['Total', num(d.E), num(d.Sa)], [{ content: 'Resultado del periodo', styles: { fillColor: C_.kraft, lineWidth: 0 } }, { content: num(d.E - d.Sa), colSpan: 2, styles: { fillColor: C_.kraft, lineWidth: 0, halign: 'right', fontSize: 11 } }]],
       columnStyles: { 0: { cellWidth: 74 }, 1: { halign: 'right' }, 2: { halign: 'right' } },
       didParseCell: c => { if (c.column.index > 0) c.cell.styles.halign = 'right';
-        if (c.section === 'body' && d.filas[c.row.index].vacio) c.cell.styles.textColor = [185, 168, 152];
+        if (c.section === 'body' && d.filas[c.row.index].vacio) c.cell.styles.textColor = [150, 165, 158];
         else if (c.section === 'body' || (c.section === 'foot' && c.row.index === 0)) { if (c.column.index === 1) c.cell.styles.textColor = C_.g; if (c.column.index === 2) c.cell.styles.textColor = C_.r; } } });
     y = doc.lastAutoTable.finalY + 6;
     // por concepto, a dos columnas
@@ -2201,7 +2202,7 @@ async function imprimirInforme(per) {
     if (d.fiestas) {
       const f = d.fiestas;
       doc.setFillColor(...C_.emS); doc.roundedRect(L, y, W, 11, 2, 2, 'F'); doc.setFillColor(...C_.em); doc.rect(L, y, 1.2, 11, 'F');
-      doc.setFont('times', 'bold'); doc.setFontSize(10); doc.setTextColor(196, 95, 23); doc.text(`Fiestas ${f.anio}`, L + 4, y + 4.6);
+      doc.setFont('times', 'bold'); doc.setFontSize(10); col('em'); doc.text(`Fiestas ${f.anio}`, L + 4, y + 4.6);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(7); col('ink2'); doc.text('cuenta aparte, no suma arriba', L + 4, y + 8.6);
       const partes = [['Gastos', num(f.g), 'r'], ['Ingresos', num(f.i), 'g'], ['Resultado', num(f.i - f.g), 'ink']].concat(f.a ? [['Paga el ayuntamiento', num(f.a), 'ink']] : []);
       let x = L + 48;
@@ -2212,7 +2213,7 @@ async function imprimirInforme(per) {
     doc.addPage();doc.setFont('helvetica','bold');doc.setFontSize(15);col('ink');doc.text('Evolución y detalle de las cuentas',L,18);
     doc.setFont('helvetica','normal');doc.setFontSize(9);col('ink2');doc.text('Resultado de ingresos menos gastos registrados; fiestas por separado.',L,25);
     let acumulado=0;
-    doc.autoTable({startY:31,margin:{left:L,right:L,bottom:13,top:15},theme:'striped',styles:{fontSize:9,cellPadding:2},headStyles:{fillColor:C_.ink},head:[['MES','INGRESOS','GASTOS','RESULTADO','ACUMULADO']],body:d.filas.map(f=>{acumulado+=f.e-f.s;return [d.nombre(f.m),f.vacio?'—':num(f.e),f.vacio?'—':num(f.s),f.vacio?'—':num(f.e-f.s),num(acumulado)];}),columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'}}});
+    doc.autoTable({startY:31,margin:{left:L,right:L,bottom:13,top:15},theme:'striped',styles:{fontSize:9,cellPadding:2},headStyles:{fillColor:[16,61,57]},alternateRowStyles:{fillColor:[245,243,237]},head:[['MES','INGRESOS','GASTOS','RESULTADO','ACUMULADO']],body:d.filas.map(f=>{acumulado+=f.e-f.s;return [d.nombre(f.m),f.vacio?'—':num(f.e),f.vacio?'—':num(f.s),f.vacio?'—':num(f.e-f.s),num(acumulado)];}),columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'}}});
     y=doc.lastAutoTable.finalY+10;
     if(y>245){doc.addPage();y=24;}
     // firmas
@@ -2334,7 +2335,7 @@ function vAjustes() {
   queueMicrotask(estadoLocal);
   queueMicrotask(panelTema);
   $('#app').innerHTML = `<div class="view" style="max-width:680px">
-    <h2>Ajustes</h2><section class="edicion"><b>Versión 15 · 18/12/2026 · Diseño renovado</b><p>Caja ordinaria, sobres y últimas operaciones. Verificación de la copia local y PDF actualizado.</p><output id="estadoLocal"></output></section>
+    <h2>Ajustes</h2><section class="edicion"><b>Versión 15 · visual 4 · 22/12/2026</b><p>Caja ordinaria, sobres y últimas operaciones. Verificación de la copia local y PDF actualizado.</p><output id="estadoLocal"></output></section>
     <section class="panel"><h3>Conexión con Google</h3>
       ${S.error ? `<p style="margin:0;padding:10px 12px;border-radius:10px;background:var(--wine-soft)"><b class="sale">No se ha podido conectar (${esc(S.error[0])})</b><br>${esc(S.error[1])}</p>` : (S.ultimaSync ? '<p style="margin:0"><span class="sello">Conectado</span></p>' : '')}
       <p class="small muted" style="margin:0">Se configura sola al abrir el enlace de instalación. Solo hace falta tocar esto si cambia.</p>
