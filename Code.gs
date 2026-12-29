@@ -4,7 +4,7 @@
  * La hoja debe tener una pestaña "Movimientos" con la fila 1: id, fecha, concepto, importe, nota, sobre, creado, modificado.
  *
  * Primera vez:
- *   1. Escribe tu clave en CLAVE_APP (aquí abajo), entre las comillas. Solo letras y números.
+ *   1. Ejecuta configurar y consulta CLAVE en Configuración del proyecto → Propiedades del script.
  *   2. Implementar > Nueva implementación > Aplicación web
  *      (Ejecutar como: yo · Quién tiene acceso: cualquier usuario). Copia la URL que acaba en /exec.
  *   3. Opcional: ejecuta una vez `activarCopias` para guardar una copia de la hoja cada lunes.
@@ -17,7 +17,7 @@
 const CORREO_EXCEL = '';      // uno o varios correos separados por comas
 const URL_PLANTILLA = '';     // la plantilla de la app: https://<usuario>.github.io/<repo>/plantilla.xlsx
 
-// ⬇⬇ ESCRIBE AQUÍ LA CLAVE DE LA APP (la misma que pondrás en el enlace &k=…) ⬇⬇
+// Compatibilidad con instalaciones privadas anteriores. En proyectos nuevos deja este valor vacío.
 const CLAVE_APP = '';
 
 const HOJA_GASTOS = 'Movimientos';
@@ -27,23 +27,21 @@ const CATEGORIAS = ['IBERDROLA', 'LEÑA', 'INTERNET', 'URTASUN', 'BEBIDA', 'MANC
   'SOBRE CENA', 'SOBRE BEBIDA', 'INGRESO CAJA', 'SOBRE LEÑA', 'COBRO INTERNET', 'INGRESO EXTRA',
   'FIESTAS GASTO', 'FIESTAS INGRESO', 'FIESTAS AYTO'];   // fiestas: cuenta aparte (hoja FIESTAS)
 
-/** Muestra la clave que está usando el script (o genera una si no hay ninguna). */
+/** Genera la clave solo si todavía no existe. */
 function configurar() {
-  if (CLAVE_APP) { Logger.log('Clave de la app: ' + CLAVE_APP); return CLAVE_APP; }
+  if (CLAVE_APP) return;
   const props = PropertiesService.getScriptProperties();
   let clave = props.getProperty('CLAVE');
   if (!clave) {
     clave = Utilities.getUuid().replace(/-/g, '').slice(0, 20);
     props.setProperty('CLAVE', clave);
   }
-  Logger.log('Clave de la app: ' + clave);
-  return clave;
+  Logger.log('Configuración completada. Consulta CLAVE en las propiedades del script.');
 }
 
 function doGet(e) {
   return responder_(() => {
-    // sin clave: dice qué script es, para comprobar que la URL apunta al sitio bueno
-    if (!e.parameter.k) return { ok: false, error: 'FALTA_CLAVE', app: 'Sociedad Muzki', hoja: SpreadsheetApp.getActive().getName(), claveConfigurada: !!claveActual_() };
+    if (!e.parameter.k) return { ok:false, error:'FALTA_CLAVE' };
     comprobarClave_(e.parameter.k);
     const v = version_();
     if (e.parameter.v && e.parameter.v === v) return { ok: true, sinCambios: true, version: v, hora: new Date().toISOString() };
@@ -247,7 +245,7 @@ function activarEnvioMensual() {
   if (!CORREO_EXCEL || !URL_PLANTILLA) throw new Error('Rellena CORREO_EXCEL y URL_PLANTILLA arriba del todo.');
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'enviarExcelMensual').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('enviarExcelMensual').timeBased().onMonthDay(1).atHour(8).create();
-  Logger.log('Listo: el día 1 de cada mes se enviará la Excel a ' + CORREO_EXCEL);
+  Logger.log('Envío mensual configurado.');
 }
 /** Para probar: envía ya la Excel con el mes pasado. */
 // Vista previa sin correo ni archivos en Drive.
